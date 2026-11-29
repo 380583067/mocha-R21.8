@@ -4129,6 +4129,24 @@ SYSCALL_DEFINE2(rename, const char __user *, oldname, const char __user *, newna
 	return sys_renameat(AT_FDCWD, oldname, AT_FDCWD, newname);
 }
 
+/*
+ * Android 14+ implements rename() and renameat() through renameat2().  The
+ * syscall was added after Linux 3.10, but flags == 0 has exactly the legacy
+ * renameat() semantics and can safely use the existing implementation.
+ *
+ * Keep unsupported renameat2 flags explicit instead of silently ignoring
+ * them.  This matches the conservative renameat2 backport used by the
+ * xiaomi-classic-dev msm8960/aries 3.4 kernels.
+ */
+SYSCALL_DEFINE5(renameat2, int, olddfd, const char __user *, oldname,
+		int, newdfd, const char __user *, newname, unsigned int, flags)
+{
+	if (flags)
+		return -EINVAL;
+
+	return sys_renameat(olddfd, oldname, newdfd, newname);
+}
+
 int vfs_readlink(struct dentry *dentry, char __user *buffer, int buflen, const char *link)
 {
 	int len;
