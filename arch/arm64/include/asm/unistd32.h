@@ -400,8 +400,16 @@ __SYSCALL(375, sys_setns)
 __SYSCALL(376, compat_sys_process_vm_readv)
 __SYSCALL(377, compat_sys_process_vm_writev)
 __SYSCALL(378, sys_ni_syscall)			/* 378 for kcmp */
+__SYSCALL(379, sys_ni_syscall)			/* 379 reserved */
+__SYSCALL(380, sys_ni_syscall)			/* 380 reserved */
+__SYSCALL(381, sys_ni_syscall)			/* 381 reserved */
+__SYSCALL(382, sys_ni_syscall)			/* 382 reserved */
+__SYSCALL(383, sys_ni_syscall)			/* 383 reserved */
+__SYSCALL(384, sys_ni_syscall)			/* 384 reserved */
+__SYSCALL(385, sys_ni_syscall)			/* 385 reserved */
+__SYSCALL(386, sys_bpf)
 
-#define __NR_compat_syscalls		379
+#define __NR_compat_syscalls		387
 
 /*
  * Compat syscall numbers used by the AArch64 kernel.
