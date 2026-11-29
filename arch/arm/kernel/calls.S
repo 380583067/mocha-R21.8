@@ -395,7 +395,12 @@
 		CALL(sys_seccomp)
 /* 385 */	CALL(sys_getrandom)
 		CALL(sys_memfd_create)
-/* 386 */	CALL(sys_bpf)
+/* 386 */	CALL(sys_ni_syscall)		/* bpf: ENOSYS - 32-bit arm 3.10 bpf()
+						 * corrupts kernel memory (A14 lesson:
+						 * create_map succeeded then silent
+						 * freeze in ~5 min). Userspace is fully
+						 * no-bpf-patched; keep BPF_SYSCALL=y
+						 * only for build-time checks. */
 		CALL(sys_ni_syscall)
 /* 388 */	CALL(sys_ni_syscall)
 		CALL(sys_ni_syscall)
