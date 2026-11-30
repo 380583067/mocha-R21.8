@@ -483,7 +483,14 @@ static inline void bpf_jit_set_header_magic(struct bpf_binary_header *hdr)
 #endif
 
 #define BPF_PROG_RUN(filter, ctx)  bpf_call_func(filter, ctx)
-#define SK_RUN_FILTER(filter, skb)	BPF_PROG_RUN(filter, skb)
+/* [mocha 2026-12-01] SK_RUN_FILTER takes a struct sk_filter *, not a
+ * struct bpf_prog *. The eBPF backport dropped the ->prog dereference, so
+ * every caller (af_packet run_filter, xt_bpf, team lb) read bpf_func from the
+ * wrong offset inside struct sk_filter and jumped to whatever heap garbage
+ * lived there. That is the 0xfffffffe Oops in dhd_rxf that froze the device a
+ * few milliseconds after wpa_supplicant associated, because DHCP opens an
+ * AF_PACKET socket with a BPF filter and the first RX packet runs it. */
+#define SK_RUN_FILTER(filter, skb)	BPF_PROG_RUN((filter)->prog, skb)
 
 #define BPF_SKB_CB_LEN QDISC_CB_PRIV_LEN
 
