@@ -1430,6 +1430,10 @@ extern void __init mmap_init(void);
 extern void show_mem(unsigned int flags);
 extern void si_meminfo(struct sysinfo * val);
 extern void si_meminfo_node(struct sysinfo *val, int nid);
+/* [mocha 2026-12-01] Backported from 3.14 (3a825329): MemAvailable estimate so
+ * Android (ActivityManager availMem, DevCheck etc.) sees realistic free memory
+ * instead of bare MemFree on this kernel. */
+extern long si_mem_available(void);
 
 extern __printf(3, 4)
 void warn_alloc_failed(gfp_t gfp_mask, int order, const char *fmt, ...);
