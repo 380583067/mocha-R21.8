@@ -17,6 +17,7 @@
 #include <linux/stddef.h>
 #include <linux/mm.h>
 #include <linux/swap.h>
+#include <linux/nvmap.h>
 #include <linux/interrupt.h>
 #include <linux/pagemap.h>
 #include <linux/jiffies.h>
@@ -2993,6 +2994,15 @@ long si_mem_available(void)
 	 */
 	available += global_page_state(NR_SLAB_RECLAIMABLE) -
 		     min(global_page_state(NR_SLAB_RECLAIMABLE) / 2, wmark_low);
+
+	/*
+	 * [mocha 2026-12-01] Pages cached in the Tegra nvmap page pool are
+	 * reclaimable on demand through the pool's shrinker, so count them as
+	 * available. Without this the pool hid up to ~250MB of an idle 2GB
+	 * device from MemAvailable, making every memory gauge (DevCheck,
+	 * ActivityManager) over-report usage by that amount.
+	 */
+	available += nvmap_page_pool_get_unused_pages();
 
 	if (available < 0)
 		available = 0;
