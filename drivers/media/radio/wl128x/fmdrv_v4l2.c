@@ -171,21 +171,26 @@ static int fm_v4l2_fops_release(struct file *file)
 		return 0;
 	}
 
+	/* [mocha FM release fix 2026-12-01] radio_disconnected doubles as the
+	 * "device is open" flag. Clearing it only on the fully-successful path
+	 * left it stuck at 1 whenever fmc_set_mode(OFF) or fmc_release() failed
+	 * (BT toggling makes the shared transport reject those calls). Every
+	 * later open() then returned -EBUSY forever, even with no fd holding the
+	 * device, and only a reboot cleared it. Always drop the flag on release
+	 * so a failed chip shutdown cannot wedge /dev/radioX permanently. The
+	 * error is still reported to userspace, which can retry power-up. */
 	mutex_lock(&fmdev->mutex);
 	ret = fmc_set_mode(fmdev, FM_MODE_OFF);
-	if (ret < 0) {
+	if (ret < 0)
 		fmerr("Unable to turn off the chip\n");
-		goto release_unlock;
-	}
 
-	ret = fmc_release(fmdev);
-	if (ret < 0) {
+	if (fmc_release(fmdev) < 0) {
 		fmerr("FM CORE release failed\n");
-		goto release_unlock;
+		if (ret == 0)
+			ret = -EIO;
 	}
-	radio_disconnected = 0;
 
-release_unlock:
+	radio_disconnected = 0;
 	mutex_unlock(&fmdev->mutex);
 	return ret;
 }
