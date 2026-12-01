@@ -780,23 +780,33 @@ static int fm_v4l2_fops_release(struct file *file)
         V4L2_FM_DRV_ERR("(fmdrv): Failed to set audio path to FM_AUDIO_NONE");
         /*ret = 0;*/
     }
+/* ==== release must never short-circuit its own cleanup (2026-12-01) ====
+ * Disabling Bluetooth hands the shared BCM4354 transport over to the BT stack
+ * (brcm-uim switches the chip between HCI and FM mode). While that handover is
+ * in flight every FM command times out with
+ *   "didn't get regcompletion signal from RX tasklet"
+ * and fmc_send_cmd() below fails. The original code did a bare `return ret`
+ * here, which skipped fmc_turn_fm_off(), fmc_release() and - most important -
+ * `radio_disconnected = 0` / `atomic_inc(&v4l2_device_available)`.
+ * The result was permanent: the flag stayed 1 and the slot counter stayed 0, so
+ * every later open("/dev/radio0") failed at the top with -EBUSY
+ * ("FM device is already opened") until a full reboot, i.e. exactly the
+ * "FM does not work after switching Bluetooth off" symptom.
+ * A failed audio-path switch is not a reason to abandon cleanup: fall through
+ * to the best-effort teardown below, which always restores the open/close state.
+ */
 #if ROUTE_FM_I2S_MASTER_TO_PCM_PINS
     V4L2_FM_DRV_DBG(V4L2_DBG_CLOSE, "Routing I2S audio over PCM pins in master mode");
     ret = fmc_send_cmd(fmdev, 0, bt_master_on_pcm_pins, 5, VSC_HCI_CMD, &fmdev->maintask_completion, NULL, NULL);
     if (ret < 0)
-    {
         V4L2_FM_DRV_ERR("(fmdrv): Error setting switch I2s path to PCM pins as a master");
-        return ret;
-    }
 #endif
 
 #if ROUTE_FM_I2S_SLAVE_TO_PCM_PINS
     V4L2_FM_DRV_DBG(V4L2_DBG_CLOSE, "Routing I2S audio over PCM pins in slave mode");
     ret = fmc_send_cmd(fmdev, 0, bt_slave_on_pcm_pins, 5, VSC_HCI_CMD, &fmdev->maintask_completion, NULL, NULL);
-    if (ret < 0) {
+    if (ret < 0)
         V4L2_FM_DRV_ERR("(fmdrv): Error setting switch I2s path to PCM pins as a slave");
-        return ret;
-    }
 #endif
 
     /* Now disable FM */
