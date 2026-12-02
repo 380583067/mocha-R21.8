@@ -132,30 +132,8 @@ static int fm_v4l2_fops_open(struct file *file)
 
 	/* Don't allow multiple open */
 	if (radio_disconnected) {
-		/* [mocha FM stale recovery 2026-12-01] A Bluetooth mode switch can
-		 * wedge the chip in FM mode: fmc_set_mode(OFF) in release() times
-		 * out with "didn't get regcompletion signal from RX tasklet", so
-		 * even after release clears radio_disconnected the controller is
-		 * still in RX and the next power-up fails. Worse, a failed close
-		 * path can leave the flag set with no fd owning the device, which
-		 * made every later open() return -EBUSY until a reboot.
-		 * Try one forced chip reset; if it works, clear the flag and carry
-		 * on with this open. A genuinely concurrent second open is not a
-		 * case on mocha (only one FMRadio app), so recovering here is safe.
-		 */
-		fmdev = video_drvdata(file);
-		if (mutex_lock_interruptible(&fmdev->mutex))
-			return -ERESTARTSYS;
-		fmerr("FM device flag stale, forcing chip reset\n");
-		if (fmc_set_mode(fmdev, FM_MODE_OFF) == 0 &&
-		    fmc_release(fmdev) == 0) {
-			radio_disconnected = 0;
-			fmerr("FM device recovered\n");
-		} else {
-			fmerr("FM device reset failed, clearing flag anyway\n");
-			radio_disconnected = 0;
-		}
-		mutex_unlock(&fmdev->mutex);
+		fmerr("FM device is already opened\n");
+		return -EBUSY;
 	}
 
 	fmdev = video_drvdata(file);
