@@ -482,9 +482,15 @@ static void ardbeg_usb_init(void)
 			 * Set the maximum voltage that can be supplied
 			 * over USB vbus that the board supports if we use
 			 * a quick charge 2 wall charger.
+			 *
+			 * 9V is used instead of the maximum 12V: the bq24192
+			 * input stage and the board regulators cope with
+			 * 9V/2A (18 W) without running into the hardware
+			 * current foldback that 12 V would trigger, and the
+			 * QC2 ladder ends at 9V for the e1780 PMIC.
 			 */
-			tegra_udc_pdata.qc2_voltage = TEGRA_USB_QC2_12V;
-			tegra_udc_pdata.u_data.dev.qc2_current_limit_ma = 1300;
+			tegra_udc_pdata.qc2_voltage = TEGRA_USB_QC2_9V;
+			tegra_udc_pdata.u_data.dev.qc2_current_limit_ma = 2000;
 
 			/* charger needs to be set to 3A - h/w will do 2A  */
 			tegra_udc_pdata.u_data.dev.dcp_current_limit_ma = 3000;
