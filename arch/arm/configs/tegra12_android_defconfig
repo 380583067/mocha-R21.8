@@ -583,6 +583,9 @@ CONFIG_FS_ENCRYPTION=y
 # CONFIG_DNOTIFY is not set
 CONFIG_FUSE_FS=y
 CONFIG_NTFS_FS=y
+# [mocha 2026-12-03] let the kernel NTFS driver write; the TF card is used to
+# move files between this tablet and PCs, which are almost always NTFS.
+CONFIG_NTFS_RW=y
 CONFIG_TMPFS=y
 CONFIG_PSTORE=y
 CONFIG_PSTORE_CONSOLE=y

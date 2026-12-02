@@ -268,6 +268,14 @@ source "fs/9p/Kconfig"
 
 endif # NETWORK_FILESYSTEMS
 
+# [mocha 2026-12-03] Samsung sdFAT: FAT12/16/32 + exFAT. The driver has been in
+# this tree all along (fs/sdfat, and tegra12_android_defconfig asks for it) but
+# was never wired into Kconfig/Makefile, so every CONFIG_SDFAT_* line in the
+# defconfig was silently dropped and the TF card could only ever be FAT32. It
+# registers itself as "exfat" (SDFAT_USE_FOR_EXFAT) and leaves the vfat driver
+# alone (SDFAT_USE_FOR_VFAT depends on !VFAT_FS).
+source "fs/sdfat/Kconfig"
+
 source "fs/nls/Kconfig"
 source "fs/dlm/Kconfig"
 
