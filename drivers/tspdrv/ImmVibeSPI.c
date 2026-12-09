@@ -410,7 +410,13 @@
 #define LRA_RTP_STRENGTH		0x7F
 
 #elif (LRA_SELECTION == LRA_BLUECOM)
-#define LRA_RATED_VOLTAGE		0x53
+// [mocha 2026-12-09] 0x53 (83/255, about 1.6 V into a 5 V scale) is what the
+// vendor shipped, and on this board it drives the Bluecom LRA so weakly that a
+// tap is barely perceptible - "there is feedback but you can hardly feel it".
+// RATED_VOLTAGE_REG sets the steady-state drive; 0x78 (120/255, about 2.35 V)
+// sits below OVERDRIVE_CLAMP_VOLTAGE (0xA4) so it stays inside the driver's own
+// envelope, and it makes a tap clearly noticeable without sounding harsh.
+#define LRA_RATED_VOLTAGE		0x78
 #define LRA_OVERDRIVE_CLAMP_VOLTAGE	0xA4
 #define LRA_RTP_STRENGTH		0x7F
 
@@ -719,18 +725,25 @@ static void vibrator_enable(struct timed_output_dev *dev, int value)
 		wake_lock(&vibdata.wklock);
 		drv2604_read_reg(STATUS_REG);
 
-		/* Added by Ken on 20120531 */
-		if (!g_bAmpEnabled) {
+		/* [mocha 2026-12-08] The vendor driver only programs the amplitude
+		 * (REAL_TIME_PLAYBACK_REG) when the chip is *not* already in RTP mode, on
+		 * the assumption that init left a usable value in it. That assumption
+		 * does not hold here: probe puts the chip in standby, so after the first
+		 * pulse vibrator_off() returns it to standby with the amplitude register
+		 * still at its power-on zero. The next press then sees "already in RTP"
+		 * (mode is what standby left behind), skips the write entirely and the
+		 * motor never turns - which is exactly what every touch on this board
+		 * did. Always program the amplitude, and always (re)enter RTP mode.
+		 */
+		{
 			mode = drv2604_read_reg(MODE_REG) & DRV2604_MODE_MASK;
-			/* Modified by Ken on 20120530 */
 #if DRV2604_USE_RTP_MODE
-			/* Only change the mode if not already in RTP mode; RTP input already set at init */
+			drv2604_set_rtp_val(vibe_strength);
 			if (mode != MODE_REAL_TIME_PLAYBACK) {
-				drv2604_set_rtp_val(vibe_strength);
 				drv2604_change_mode(MODE_REAL_TIME_PLAYBACK);
-				vibrator_is_playing = YES;
-				g_bAmpEnabled = true;
 			}
+			vibrator_is_playing = YES;
+			g_bAmpEnabled = true;
 #endif
 #if DRV2604_USE_PWM_MODE
 			/* Only change the mode if not already in PWM mode */
