@@ -51,6 +51,13 @@ CONFIG_TEGRA_CLOCK_DEBUG_WRITE=y
 CONFIG_TEGRA_EDP_LIMITS=y
 CONFIG_TEGRA_GPU_EDP=y
 CONFIG_TEGRA_CPU_VOLT_CAP=y
+# [mocha 2026-12-10] Left at the vendor value. Lowering it was tried (1000 and
+# 600) on the theory that a 1.4 GHz floor while merely charging is wasted heat:
+# measured 46 ms / 15.6 % janky frames with the floor in place against 48 ms /
+# 25.4 % at 1.0 GHz and 53 ms / 31.7 % at 600 MHz on the same scroll test. The
+# floor is doing real work - the interactive governor does not climb on its own
+# here - so the heat is the price of the responsiveness, and this is the knob
+# that decides it.
 CONFIG_TEGRA_GADGET_BOOST_CPU_FREQ=1400
 CONFIG_TEGRA_EHCI_BOOST_CPU_FREQ=800
 CONFIG_TEGRA_DYNAMIC_PWRDET=y
