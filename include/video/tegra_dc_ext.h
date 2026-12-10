@@ -199,13 +199,21 @@ struct tegra_dc_ext_flip_3 {
  * Rather than alias the ioctl number, declare the real one (0x1D, matching
  * R24.1) so the composer's request is accepted on its own terms and the
  * existing handler is reused verbatim. */
+/* [mocha 2026-12-10] Matches the 3.10 kernel this board actually runs, as
+ * declared by the reference build's tegra_dc_ext.h: the fourth revision adds a
+ * pointer to per-flip user data and the count of elements behind it. The size
+ * matters twice over - TEGRA_DC_EXT_FLIP4 encodes it in the ioctl number, and
+ * a composer built against a shorter struct computes a different number than
+ * this kernel registers. */
 struct tegra_dc_ext_flip_4 {
-	__u64 win; /* pointer: struct tegra_dc_ext_flip_windowattr* */
+	__u64 win; /* pointer: struct tegra_dc_ext_flip_windowattr * */
 	__u8 win_num;
 	__u8 flags;
-	__u16 reserved1; /* unused - must be 0 */
+	__u16 reserved2; /* unused - must be 0 */
 	__s32 post_syncpt_fd;
 	__u16 dirty_rect[4]; /* x,y,w,h for partial screen update. 0 ignores */
+	__u32 nr_elements; /* number of data entities pointed to by data */
+	__u64 data; /* pointer to struct tegra_dc_ext_flip_user_data */
 };
 
 /*
@@ -455,17 +463,23 @@ struct tegra_dc_ext_feature {
 #define TEGRA_DC_EXT_FLIP3 \
 	_IOWR('D', 0x14, struct tegra_dc_ext_flip_3)
 
-#define TEGRA_DC_EXT_FLIP4 \
-	_IOWR('D', 0x1D, struct tegra_dc_ext_flip_4)
-
 #define TEGRA_DC_EXT_SET_VBLANK \
 	_IOW('D', 0x15, struct tegra_dc_ext_set_vblank)
 
-#define TEGRA_DC_EXT_SET_PROPOSED_BW_3 \
-	_IOR('D', 0x16, struct tegra_dc_ext_flip_3)
-
+/* [mocha 2026-12-10] Numbering restored to what the reference 3.10 kernel
+ * declares. TEGRA_DC_EXT_SET_PROPOSED_BW_3 had been given 0x16, which is
+ * TEGRA_DC_EXT_SET_CMU_ALIGNED upstream, and CMU_ALIGNED had been pushed to
+ * 0x17. The composer and this header agreed with each other, but anything
+ * already built against the real numbering - the vendor HWC1 blob, anything
+ * using CMU - was talking to the wrong handler. */
 #define TEGRA_DC_EXT_SET_CMU_ALIGNED \
-	_IOW('D', 0x17, struct tegra_dc_ext_cmu)
+	_IOW('D', 0x16, struct tegra_dc_ext_cmu)
+
+#define TEGRA_DC_EXT_SET_PROPOSED_BW_3 \
+	_IOR('D', 0x1B, struct tegra_dc_ext_flip_3)
+
+#define TEGRA_DC_EXT_FLIP4 \
+	_IOW('D', 0x1D, struct tegra_dc_ext_flip_4)
 
 enum tegra_dc_ext_control_output_type {
 	TEGRA_DC_EXT_DSI,
