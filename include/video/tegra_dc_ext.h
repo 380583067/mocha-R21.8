@@ -186,6 +186,28 @@ struct tegra_dc_ext_flip_3 {
 	__u16 dirty_rect[4]; /* x,y,w,h for partial screen update. 0 ignores */
 };
 
+/* [mocha 2026-12-10] FLIP4 entry point, for the source-built HWC2 composer.
+ *
+ * This tree stops at FLIP3, but the HWC2 implementation issued by
+ * hardware/nvidia/hwcomposer talks FLIP4. The two structures have the same
+ * layout and size - reserved1/reserved2 simply become flags/reserved1 - so a
+ * request written by that composer is already what the FLIP3 path parses,
+ * provided flags is zero (it is: the composer explicitly sends 0 because the
+ * head flags select YUV bypass, variable refresh and, on 3.10, a wider second
+ * window structure that this driver does not have).
+ *
+ * Rather than alias the ioctl number, declare the real one (0x1D, matching
+ * R24.1) so the composer's request is accepted on its own terms and the
+ * existing handler is reused verbatim. */
+struct tegra_dc_ext_flip_4 {
+	__u64 win; /* pointer: struct tegra_dc_ext_flip_windowattr* */
+	__u8 win_num;
+	__u8 flags;
+	__u16 reserved1; /* unused - must be 0 */
+	__s32 post_syncpt_fd;
+	__u16 dirty_rect[4]; /* x,y,w,h for partial screen update. 0 ignores */
+};
+
 /*
  * Cursor image format:
  *
@@ -432,6 +454,9 @@ struct tegra_dc_ext_feature {
 
 #define TEGRA_DC_EXT_FLIP3 \
 	_IOWR('D', 0x14, struct tegra_dc_ext_flip_3)
+
+#define TEGRA_DC_EXT_FLIP4 \
+	_IOWR('D', 0x1D, struct tegra_dc_ext_flip_4)
 
 #define TEGRA_DC_EXT_SET_VBLANK \
 	_IOW('D', 0x15, struct tegra_dc_ext_set_vblank)

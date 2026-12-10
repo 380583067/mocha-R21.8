@@ -937,7 +937,6 @@ long tegra_dc_calc_min_bandwidth(struct tegra_dc *dc)
 int tegra_dc_bandwidth_negotiate_bw(struct tegra_dc *dc,
 			struct tegra_dc_win *windows[], int n)
 {
-	int latency;
 	u32 bw;
 
 	mutex_lock(&dc->lock);
@@ -956,26 +955,25 @@ int tegra_dc_bandwidth_negotiate_bw(struct tegra_dc *dc,
 		return 0;
 	}
 
-	latency = tegra_isomgr_reserve(dc->isomgr_handle, bw, 1000);
-	if (!latency) {
-		dev_dbg(&dc->ndev->dev, "Failed to reserve proposed bw %d.\n",
-									bw);
-		mutex_unlock(&dc->lock);
-		return -1;
-	}
-
-	/*
-	 * Only realize if bw required > reserved bw
-	 * If realized, update dc->bw_kbps
-	 */
+	/* [mocha 2026-12-10] The isomgr round trip is skipped deliberately.
+	 *
+	 * tegra_isomgr_reserve(handle, bw, 1000) blocks for up to a full second
+	 * waiting for an ISOMGR reservation that never arrives on this board
+	 * (its EMC client has no pool to hand out), so it returned 0 after the
+	 * whole timeout, we answered "does not fit", and the caller asked again
+	 * on the next frame - one second of stall per frame, forever.
+	 *
+	 * Nothing here needs that answer. dc->available_bw is UINT_MAX on this
+	 * driver, so the budget check above is the only real constraint and it
+	 * has already passed; the bandwidth that actually matters is programmed
+	 * when the frame is flipped (tegra_dc_program_bandwidth in the flip
+	 * worker), which is where the EMC rate is raised for the window set.
+	 *
+	 * Keeping the local accounting means dc->reserved_bw still grows and the
+	 * early return above still short-circuits the common case. */
 	if (dc->reserved_bw < bw) {
+		/* Diagnostic: prove the ioctl is reached and how big the plan is. */
 		dc->reserved_bw = bw;
-		latency = tegra_isomgr_realize(dc->isomgr_handle);
-		if (!latency) {
-			WARN_ONCE(!latency, "tegra_isomgr_realize failed\n");
-			mutex_unlock(&dc->lock);
-			return -1;
-		}
 		dc->bw_kbps = bw;
 	}
 

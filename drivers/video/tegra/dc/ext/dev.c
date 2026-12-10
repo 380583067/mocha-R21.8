@@ -469,7 +469,11 @@ static void tegra_dc_ext_flip_worker(struct work_struct *work)
 	int i, nr_unpin = 0, nr_win = 0;
 	bool skip_flip = false;
 
-	BUG_ON(win_num > DC_N_WINDOWS);
+	if (win_num > DC_N_WINDOWS) {
+		WARN_ONCE(1, "flip with %d windows, limit %d\n", win_num,
+			  DC_N_WINDOWS);
+		return;
+	}
 	for (i = 0; i < win_num; i++) {
 		struct tegra_dc_ext_flip_win *flip_win = &data->win[i];
 		int index = flip_win->attr.index;
@@ -597,7 +601,11 @@ static int lock_windows_for_flip(struct tegra_dc_ext_user *user,
 	u8 idx_mask = 0;
 	int i;
 
-	BUG_ON(win_num > DC_N_WINDOWS);
+	if (win_num > DC_N_WINDOWS) {
+		WARN_ONCE(1, "flip with %d windows, limit %d\n", win_num,
+			  DC_N_WINDOWS);
+		return -EINVAL;
+	}
 	for (i = 0; i < win_num; i++) {
 		int index = win[i].index;
 
@@ -642,7 +650,11 @@ static void unlock_windows_for_flip(struct tegra_dc_ext_user *user,
 	u8 idx_mask = 0;
 	int i;
 
-	BUG_ON(win_num > DC_N_WINDOWS);
+	if (win_num > DC_N_WINDOWS) {
+		WARN_ONCE(1, "flip with %d windows, limit %d\n", win_num,
+			  DC_N_WINDOWS);
+		return;
+	}
 	for (i = 0; i < win_num; i++) {
 		int index = win[i].index;
 
@@ -835,6 +847,18 @@ static int tegra_dc_ext_flip(struct tegra_dc_ext_user *user,
 	if (!ext->dc->connected)
 		return -1;
 
+	/* [mocha 2026-12-10] Refuse instead of panicking when a caller names more
+	 * windows than the controller has. The source-built HWC2 composer proposes
+	 * and flips whole frames; a frame that does not fit must be answered with
+	 * "not displayable", which makes it fall back to the GPU, not with a
+	 * kernel that never boots again. */
+
+	if (win_num > DC_N_WINDOWS) {
+		WARN_ONCE(1, "flip with %d windows, limit %d\n", win_num,
+			  DC_N_WINDOWS);
+		return -EINVAL;
+	}
+
 	ret = sanitize_flip_args(user, win, win_num, &dirty_rect);
 	if (ret)
 		return ret;
@@ -851,8 +875,6 @@ static int tegra_dc_ext_flip(struct tegra_dc_ext_user *user,
 		data->dirty_rect_valid = true;
 	}
 
-	BUG_ON(win_num > DC_N_WINDOWS);
-
 	if (tegra_dc_ext_pin_windows(user, win, win_num,
 				     data->win, &has_timestamp,
 				     syncpt_fd != NULL))
@@ -867,7 +889,6 @@ static int tegra_dc_ext_flip(struct tegra_dc_ext_user *user,
 		goto unlock;
 	}
 
-	BUG_ON(win_num > DC_N_WINDOWS);
 	for (i = 0; i < win_num; i++) {
 		u32 syncpt_max;
 		int index = win[i].index;
@@ -1140,8 +1161,23 @@ static int tegra_dc_ext_negotiate_bw(struct tegra_dc_ext_user *user,
 	if (!dc->connected)
 		return -1;
 
+	/* [mocha 2026-12-10] Bound the request before indexing anything.
+	 *
+	 * The composer proposes a whole frame at once and is free to ask about
+	 * more layers than the controller has windows for; until now nothing
+	 * called this path (the vendor HWC1 blob never proposed bandwidth), so
+	 * the missing bound cost nothing. It is now called on every frame, and
+	 * an index past the end of tmp_wins writes over whatever follows the
+	 * array. Refuse instead: the composer treats a refusal as "this plan is
+	 * not displayable" and falls back, which is the correct answer anyway. */
+	if (win_num <= 0 || win_num > DC_N_WINDOWS)
+		return -EINVAL;
+
 	for (i = 0; i < win_num; i++) {
 		int idx = wins[i].index;
+
+		if (idx < 0 || idx >= DC_N_WINDOWS)
+			return -EINVAL;
 
 		if (wins[i].buff_id > 0) {
 			tegra_dc_ext_set_windowattr_basic(&dc->tmp_wins[idx],
@@ -1336,6 +1372,53 @@ static long tegra_dc_ioctl(struct file *filp, unsigned int cmd,
 		kfree(win);
 		return ret;
 	}
+
+	/* [mocha 2026-12-10] FLIP4, issued by the source-built HWC2 composer.
+	 * The request structure is layout- and size-identical to flip_3 (see the
+	 * note in tegra_dc_ext.h), so the same handling applies: read the window
+	 * array, flip, and write the windows back. flags is validated to be zero
+	 * because this driver has none of the features the bits select. */
+	case TEGRA_DC_EXT_FLIP4:
+	{
+		int ret;
+		int win_num;
+		struct tegra_dc_ext_flip_4 args;
+		struct tegra_dc_ext_flip_windowattr *win;
+
+		if (copy_from_user(&args, user_arg, sizeof(args)))
+			return -EFAULT;
+
+		if (args.flags != 0) {
+			dev_err(&user->ext->dc->ndev->dev,
+				"FLIP4: unsupported head flags %#x\n",
+				args.flags);
+			return -EINVAL;
+		}
+
+		win_num = args.win_num;
+		win = kzalloc(sizeof(*win) * win_num, GFP_KERNEL);
+		if (!win)
+			return -ENOMEM;
+
+		if (copy_from_user(win, (void *)(uintptr_t)args.win,
+				   sizeof(*win) * win_num)) {
+			kfree(win);
+			return -EFAULT;
+		}
+
+		ret = tegra_dc_ext_flip(user, win, win_num,
+			NULL, NULL, &args.post_syncpt_fd, args.dirty_rect);
+
+		if (copy_to_user((void *)(uintptr_t)args.win, win,
+				 sizeof(*win) * win_num) ||
+			copy_to_user(user_arg, &args, sizeof(args))) {
+			kfree(win);
+			return -EFAULT;
+		}
+
+		kfree(win);
+		return ret;
+	}
 #ifdef CONFIG_TEGRA_ISOMGR
 #ifdef CONFIG_COMPAT
 	case TEGRA_DC_EXT_SET_PROPOSED_BW32:
@@ -1378,6 +1461,44 @@ static long tegra_dc_ioctl(struct file *filp, unsigned int cmd,
 		win = kzalloc(sizeof(*win) * win_num, GFP_KERNEL);
 
 		if (copy_from_user(win, args.win, sizeof(*win) * win_num)) {
+			kfree(win);
+			return -EFAULT;
+		}
+
+		ret = tegra_dc_ext_negotiate_bw(user, win, win_num);
+
+		kfree(win);
+
+		return ret;
+	}
+	/* [mocha 2026-12-10] Bandwidth proposal over the third revision of the
+	 * flip structure, which is what the source-built HWC2 composer issues
+	 * before every commit (DcHead::test()). It asks the controller to weigh a
+	 * whole frame against the memory bandwidth it can command and to answer
+	 * without touching anything; that answer is the composer's only way to
+	 * know whether a plane plan is displayable, so with this entry point
+	 * missing every plan was refused and every frame fell back to the GPU.
+	 *
+	 * The window array is identical to the one TEGRA_DC_EXT_SET_PROPOSED_BW
+	 * carries - only the wrapper differs, a 64-bit pointer field instead of
+	 * the flip_2 struct - so the same handler covers both. */
+	case TEGRA_DC_EXT_SET_PROPOSED_BW_3:
+	{
+		int ret;
+		int win_num;
+		struct tegra_dc_ext_flip_3 args;
+		struct tegra_dc_ext_flip_windowattr *win;
+
+		if (copy_from_user(&args, user_arg, sizeof(args)))
+			return -EFAULT;
+
+		win_num = args.win_num;
+		win = kzalloc(sizeof(*win) * win_num, GFP_KERNEL);
+		if (!win)
+			return -ENOMEM;
+
+		if (copy_from_user(win, (void __user *)(uintptr_t)args.win,
+				   sizeof(*win) * win_num)) {
 			kfree(win);
 			return -EFAULT;
 		}
