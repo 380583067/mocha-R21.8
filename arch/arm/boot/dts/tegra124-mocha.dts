@@ -67,6 +67,26 @@
 		/* tegradc.0 */
 		dc@54200000 {
 			status = "okay";
+			/* [mocha 2026-12-13] Which memory clients this head is.
+			 *
+			 * This is the node the DC driver actually binds to - the one
+			 * in tegra124-soc.dtsi is a different node that nothing
+			 * probes. The SMMU driver reads exactly this property to
+			 * decide what to attach (tegra_smmu_of_get_swgids), and
+			 * without it the display is attached to no address space at
+			 * all. Measured before this line, from tegra_dc_ext_pin_window:
+			 *
+			 *   parent=tegradc.0 par_node=/host1x/dc@54200000
+			 *   swgids=0x0 iommu=0 nents=9 total=12713984 first=0x10000
+			 *
+			 * - a 12 MB surface arriving as nine scattered segments, the
+			 * controller handed the physical address of the first one and
+			 * nothing else. It draws from there and the panel goes black
+			 * while a screenshot of the same buffer looks perfect.
+			 *
+			 * 2 is the display controller, 10 is DC12 (the second colour
+			 * pipe), the same pair the reference kernel's iommus names. */
+			nvidia,memory-clients = <2 10>;
 			nvidia,dc-flags = <TEGRA_DC_FLAG_ENABLED>;
 			nvidia,emc-clk-rate = <204000000>;
 			nvidia,cmu-enable = <0>;
