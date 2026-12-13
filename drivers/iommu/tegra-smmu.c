@@ -2012,6 +2012,18 @@ static int tegra_smmu_device_notifier(struct notifier_block *nb,
 	struct device *dev = _dev;
 
 	map = tegra_smmu_get_map(dev, tegra_smmu_of_get_swgids(dev));
+	/* [mocha 2026-12-13] The display's path through here, said out loud.
+	 *
+	 * The DC is attached to nothing - measured from tegra_dc_ext_pin_window:
+	 * parent iommu=0 - while its device tree node does name swgids 2 and 10.
+	 * So either this notifier never reaches it, or get_map returns NULL, or
+	 * arm_iommu_attach_device fails. One line each way distinguishes them.
+	 */
+	if (strncmp(dev_name(dev), "tegradc", 7) == 0)
+		pr_info("mocha smmu: %s event=%lu swgids=0x%llx map=%s",
+			dev_name(dev), event,
+			(unsigned long long)tegra_smmu_of_get_swgids(dev),
+			map ? "yes" : "NULL");
 	if (!map)
 		return NOTIFY_DONE;
 
@@ -2029,6 +2041,8 @@ static int tegra_smmu_device_notifier(struct notifier_block *nb,
 			break;
 		}
 
+		if (strncmp(dev_name(dev), "tegradc", 7) == 0)
+			pr_info("mocha smmu: attaching %s", dev_name(dev));
 		if (arm_iommu_attach_device(dev, map)) {
 			dev_err(dev, "Failed to attach %s\n", dev_name(dev));
 			arm_iommu_release_mapping(map);
