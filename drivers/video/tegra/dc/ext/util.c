@@ -46,6 +46,13 @@ int tegra_dc_ext_pin_window(struct tegra_dc_ext_user *user, u32 fd,
 	if (IS_ERR_OR_NULL(dc_dmabuf->buf))
 		goto buf_fail;
 
+	/* [mocha 2026-12-13] Back to the parent.
+	 *
+	 * Attaching to ext->dev instead - on the theory that the display itself is
+	 * the device with an address space - does not boot. The tablet comes up in
+	 * recovery, so whatever dma_map_sg_attrs() does against that device takes the
+	 * display down before anything can be measured. Reverted; the parent stands.
+	 */
 	dc_dmabuf->attach = dma_buf_attach(dc_dmabuf->buf, ext->dev->parent);
 	if (IS_ERR_OR_NULL(dc_dmabuf->attach))
 		goto attach_fail;

@@ -67,26 +67,26 @@
 		/* tegradc.0 */
 		dc@54200000 {
 			status = "okay";
-			/* [mocha 2026-12-13] Which memory clients this head is.
+			/* [mocha 2026-12-13] nvidia,memory-clients deliberately NOT set.
 			 *
-			 * This is the node the DC driver actually binds to - the one
-			 * in tegra124-soc.dtsi is a different node that nothing
-			 * probes. The SMMU driver reads exactly this property to
-			 * decide what to attach (tegra_smmu_of_get_swgids), and
-			 * without it the display is attached to no address space at
-			 * all. Measured before this line, from tegra_dc_ext_pin_window:
+			 * Setting it to <2 10> does attach this head to an address
+			 * space - the SMMU driver reads the property (measured
+			 * swgids=0x404) and the controller is then handed an IOVA
+			 * instead of a physical address. But only the first segment of
+			 * the surface is mapped:
 			 *
-			 *   parent=tegradc.0 par_node=/host1x/dc@54200000
-			 *   swgids=0x0 iommu=0 nents=9 total=12713984 first=0x10000
+			 *   seg 0: dma=0x10000              len=98304
+			 *   seg 1: dma=0xffffffffffffffff  len=4096
 			 *
-			 * - a 12 MB surface arriving as nine scattered segments, the
-			 * controller handed the physical address of the first one and
-			 * nothing else. It draws from there and the panel goes black
-			 * while a screenshot of the same buffer looks perfect.
+			 * so the controller reads 96 KiB and then walks into unmapped
+			 * space for the remaining 12.1 MB. With hardware planes on that
+			 * is a black panel at efficiency 1; with them off it breaks the
+			 * client path too, because the client target is flipped through
+			 * the same window - the launcher went from 704 colours to 14.
 			 *
-			 * 2 is the display controller, 10 is DC12 (the second colour
-			 * pipe), the same pair the reference kernel's iommus names. */
-			nvidia,memory-clients = <2 10>;
+			 * So the property stays out until the mapping is complete. The
+			 * account of what was measured lives in the commit history.
+			 */
 			nvidia,dc-flags = <TEGRA_DC_FLAG_ENABLED>;
 			nvidia,emc-clk-rate = <204000000>;
 			nvidia,cmu-enable = <0>;
