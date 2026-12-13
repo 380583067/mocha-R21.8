@@ -2036,6 +2036,22 @@ static int tegra_smmu_device_notifier(struct notifier_block *nb,
 		if (strncmp(dev_name(dev), "tegra_smmu", 10) == 0)
 			break;
 
+		/* [mocha 2026-12-14] A device born of OF_DEV_AUXDATA carries no DMA
+		 * mask - of_dma_configure never runs for it, so the DMA layer has
+		 * no address range to work in. Measured: tegradc.0 attached with
+		 * mask=00000000, and every surface pinned for it afterwards came
+		 * back with only its physically adjacent head mapped, which is the
+		 * black panel with working backlight.
+		 *
+		 * The mask is the device's own coherent storage - the same two
+		 * lines of_platform_bus_create() does for the devices it makes.
+		 * Set before anything attaches, so the mapping this notifier then
+		 * records is one the DMA layer can actually use. */
+		if (dev->dma_mask == NULL)
+			dev->dma_mask = &dev->coherent_dma_mask;
+		if (dev->coherent_dma_mask == 0)
+			dev->coherent_dma_mask = DMA_BIT_MASK(32);
+
 		if (!smmu_handle) {
 			dev_warn(dev, "No map yet available\n");
 			break;
