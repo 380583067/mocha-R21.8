@@ -2041,8 +2041,14 @@ static int tegra_smmu_device_notifier(struct notifier_block *nb,
 			break;
 		}
 
-		if (strncmp(dev_name(dev), "tegradc", 7) == 0)
-			pr_info("mocha smmu: attaching %s", dev_name(dev));
+		if (strncmp(dev_name(dev), "tegradc", 7) == 0) {
+			int arc = arm_iommu_attach_device(dev, map);
+			pr_info("mocha smmu: attach %s -> %d mask=%pK\n",
+				dev_name(dev), arc, dev->dma_mask);
+			if (arc)
+				dev_err(dev, "Failed to attach %s\n", dev_name(dev));
+			break;
+		}
 		if (arm_iommu_attach_device(dev, map)) {
 			dev_err(dev, "Failed to attach %s\n", dev_name(dev));
 			arm_iommu_release_mapping(map);
