@@ -18,6 +18,85 @@
 		spi5 = &spi5;
 	};
 
+	/* [mocha 2026-12-13] Step 1 of giving the display an address space.
+	 *
+	 * Off, and nothing references it yet, so this changes nothing at boot. It is
+	 * here to prove the tree parses and the image still boots before anything
+	 * depends on it.
+	 *
+	 * Why it exists: the composer composites correctly - efficiency 1, DEVICE
+	 * layers, FLIP4 accepted - and the panel is black. The reference kernel's
+	 * tegra_dc_ext_pin_window is byte for byte the same as ours, so the
+	 * difference is not in the code: there the display sits behind this SMMU and
+	 * is handed an IOVA covering the whole surface, here it is handed the
+	 * physical address of the first chunk of a 12 MB surface that nvmap took
+	 * from its iovmm heap.
+	 *
+	 * The domain layout is the reference's, and the grouping is deliberate: DC,
+	 * DC12, VIC and GPUB share one address space because the merge engine reads
+	 * what the display scans out and the GPU draws into the composer zone, so
+	 * all three must translate through the same page tables. The 1 MiB start and
+	 * 128 KiB alignment are the GPU's large-page requirements.
+	 *
+	 * Stream IDs are literal masks because this file is pulled in with dtc's own
+	 * /include/, which does not run the C preprocessor - TEGRA_SWGROUP_CELLS()
+	 * would arrive as text. Each pair is (bits 0-31, bits 32-63):
+	 *   PPCS 14 -> 0x00004000     PPCS1 24 -> 0x01000000
+	 *   DC 2, DC12 10, VIC 19, GPUB 31 -> 0x80080404
+	 *   DCB 3 -> 0x00000008       AFI 0 -> 0x00000001
+	 *   SDMMC1A..4A 25,26,27,28 -> 0x1E000000
+	 */
+	smmu: iommu {
+		compatible = "nvidia,tegra124-smmu";
+		reg = <0x0 0x70019000 0x0 0x1000
+		       0x0 0x6000c000 0x0 0x1000>;
+		status = "disabled";
+		#asids = <128>;
+		dma-window = <0x0 0x80000000 0x0 0x7ff00000>;
+		#iommu-cells = <1>;
+		swgid-mask = <0x1 0xfffecdcf>;
+		#num-translation-enable = <4>;
+		#num-asid-security = <8>;
+
+		domains = <
+			&ppcs_as   0x00004000 0x0
+			&ppcs_as   0x01000000 0x0
+			&dc_as     0x80080404 0x0
+			&dc_as     0x00000008 0x0
+			&common_as 0x00000001 0x0
+			&common_as 0x1E000000 0x0
+			&common_as 0xFFFFFFFF 0xFFFFFFFF>;
+
+		address-space-prop {
+			common_as: common {
+				iova-start = <0x0 0x80000000>;
+				iova-size = <0x0 0x7FF00000>;
+				num-pf-page = <0>;
+				gap-page = <1>;
+			};
+			ppcs_as: ppcs {
+				iova-start = <0x0 0x80000000>;
+				iova-size = <0x0 0x7FF00000>;
+				num-pf-page = <1>;
+				gap-page = <1>;
+			};
+			dc_as: dc {
+				iova-start = <0x0 0x00100000>;
+				iova-size = <0x0 0xFFEFFFFF>;
+				alignment = <0x20000>;
+				num-pf-page = <0>;
+				gap-page = <0>;
+			};
+			gpu_as: gpu {
+				iova-start = <0x0 0x00100000>;
+				iova-size = <0x0 0xFFEFFFFF>;
+				alignment = <0x20000>;
+				num-pf-page = <0>;
+				gap-page = <0>;
+			};
+		};
+	};
+
 	pinmux: pinmux {
 		compatible = "nvidia,tegra124-pinmux";
 		reg = <0x0 0x70000868 0x0 0x164		/* Pad control registers */
