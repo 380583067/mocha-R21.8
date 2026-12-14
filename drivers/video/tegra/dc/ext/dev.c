@@ -949,9 +949,46 @@ static int tegra_dc_ext_flip(struct tegra_dc_ext_user *user,
 
 	if (syncpt_fd) {
 		if (post_sync_id != NVSYNCPT_INVALID) {
+			/* [mocha 2026-12-15] On this flip's own value, not one
+			 * past it.
+			 *
+			 * tegra_dc_incr_syncpt_max() has just raised the
+			 * window's syncpoint to post_sync_val, and the flip
+			 * worker drives the minimum up to exactly that once the
+			 * flip has latched. A fence on post_sync_val therefore
+			 * comes due when this flip reaches the panel, which is
+			 * what the caller is asking about.
+			 *
+			 * Built on post_sync_val + 1 instead, no flip of this
+			 * one reaches it: the value arrives only when the
+			 * *following* flip is programmed. So the fence handed
+			 * back described somebody else's frame and always
+			 * trailed its own by a whole refresh. Nothing noticed
+			 * while the composer was HWC1 - fences came back and
+			 * were dropped - but HWC2 waits on them, and a present
+			 * fence a frame late loses the race against
+			 * SurfaceFlinger's back-pressure check, which then
+			 * skips the frame.
+			 *
+			 * Measured on this board: HwcPresentDisplay took
+			 * ~1006-1028 ms per frame, which is exactly the two
+			 * 500 ms waits on the previous frame's fence - the
+			 * composer's WaitLastFrame() and the pre-fence wait
+			 * in the flip worker - both running to their timeouts
+			 * because the fence they waited on was one syncpoint
+			 * increment in the future and would only be signalled
+			 * by the next frame, which was itself blocked on the
+			 * same wait. Two frames of that is the ~1 FPS the boot
+			 * animation showed.
+			 *
+			 * The reference 3.10 kernel (SmokeR24.1) builds this
+			 * fence on post_sync_val with no +1 for exactly this
+			 * reason. The driver's own bookkeeping is untouched: it
+			 * works from flip_win->syncpt_max, and only the
+			 * descriptor handed out ever looked one step further. */
 			ret = nvhost_syncpt_create_fence_single_ext(
 					ext->dc->ndev, post_sync_id,
-					post_sync_val + 1, "flip-fence",
+					post_sync_val, "flip-fence",
 					syncpt_fd);
 			if (ret) {
 				dev_err(&ext->dc->ndev->dev,
