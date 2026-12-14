@@ -130,6 +130,34 @@ int tegra_dc_ext_get_num_outputs(void)
 	return head_count;
 }
 
+/* [mocha 2026-12-14] Ask the controller to report blanks, or stop.
+ *
+ * The counterpart of tegra_dc_ext_queue_vblank: once this has enabled the
+ * V_BLANK_USER ref-count, the display's vblank interrupt queues a packet per
+ * blank and the composer's vsync thread wakes on it. Without the ioctl the
+ * composer waited on a stream nothing ever wrote to. */
+static int tegra_dc_ext_set_vblank(struct tegra_dc_ext *ext, bool enable)
+{
+	struct tegra_dc *dc;
+
+	if (ext->vblank_enabled == enable)
+		return 0;
+
+	dc = ext->dc;
+
+	/* Both of these are void in this tree: they set or clear the
+	 * V_BLANK_USER ref-count and mask the interrupt to match, and neither
+	 * can fail. The reference kernel's versions return an error to report a
+	 * controller that would not take the change; nothing here can. */
+	if (enable)
+		tegra_dc_vsync_enable(dc);
+	else if (ext->vblank_enabled)
+		tegra_dc_vsync_disable(dc);
+
+	ext->vblank_enabled = enable;
+	return 0;
+}
+
 static int tegra_dc_ext_get_window(struct tegra_dc_ext_user *user,
 				   unsigned int n)
 {
@@ -1241,6 +1269,15 @@ static long tegra_dc_ioctl(struct file *filp, unsigned int cmd,
 	case TEGRA_DC_EXT_SET_NVMAP_FD:
 		return 0;
 
+	case TEGRA_DC_EXT_SET_VBLANK:
+	{
+		struct tegra_dc_ext_set_vblank args;
+
+		if (copy_from_user(&args, user_arg, sizeof(args)))
+			return -EFAULT;
+
+		return tegra_dc_ext_set_vblank(user->ext, args.enable);
+	}
 	case TEGRA_DC_EXT_GET_WINDOW:
 		return tegra_dc_ext_get_window(user, arg);
 	case TEGRA_DC_EXT_PUT_WINDOW:

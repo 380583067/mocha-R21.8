@@ -17,6 +17,7 @@
  */
 
 #include <linux/err.h>
+#include <linux/ktime.h>
 #include <linux/fs.h>
 #include <linux/list.h>
 #include <linux/poll.h>
@@ -177,6 +178,33 @@ static int tegra_dc_ext_queue_event(struct tegra_dc_ext_control *control,
 	wake_up(&event_wait);
 
 	return retval;
+}
+
+/* [mocha 2026-12-14] A blank, as the composer reads it.
+ *
+ * Two things were missing for hardware vsync on this board: this packet was
+ * never built, and the ioctl that asks for it did not exist. The composer's
+ * vsync thread waits on the control device for these; with none arriving it
+ * fell back to its timeout, which is where the panel's ~4 Hz "vsync" and the
+ * 1-2 fps that everything drew at came from. */
+int tegra_dc_ext_queue_vblank(struct tegra_dc_ext_control *control, int output,
+			      ktime_t timestamp, u32 porch)
+{
+	struct {
+		struct tegra_dc_ext_event event;
+		struct tegra_dc_ext_control_event_vblank vblank;
+	} __packed pack;
+
+	pack.event.type = TEGRA_DC_EXT_EVENT_VBLANK;
+	pack.event.data_size = sizeof(pack.vblank);
+
+	pack.vblank.handle = output;
+	pack.vblank.act_vfp = porch;
+	pack.vblank.timestamp_ns = ktime_to_ns(timestamp);
+
+	tegra_dc_ext_queue_event(control, &pack.event);
+
+	return 0;
 }
 
 int tegra_dc_ext_queue_hotplug(struct tegra_dc_ext_control *control, int output)

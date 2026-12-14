@@ -540,6 +540,14 @@ struct tegra_dc_ext_control_event_hotplug {
 #define TEGRA_DC_EXT_EVENT_VBLANK	0x2
 struct tegra_dc_ext_control_event_vblank {
 	__u32 handle;
+	/* [mocha 2026-12-14] Vertical front porch actually applied, in lines.
+	 * The composer derives the panel's period from this and its own mode; it
+	 * was absent from this struct, so a blank carried no rate information -
+	 * one of the two things standing between the composer and a 60 Hz
+	 * vsync. Layout matches the reference 3.10 kernel: the field sits
+	 * between handle and the timestamp, and the whole packet stays 8-byte
+	 * aligned. */
+	__u32 act_vfp;
 	__u64 timestamp_ns;
 };
 

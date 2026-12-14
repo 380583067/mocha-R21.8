@@ -20,6 +20,7 @@
 #define __TEGRA_DC_EXT_PRIV_H
 
 #include <linux/cdev.h>
+#include <linux/ktime.h>
 #include <linux/dma-buf.h>
 #include <linux/list.h>
 #include <linux/mutex.h>
@@ -86,6 +87,11 @@ struct tegra_dc_ext {
 	} cursor;
 
 	bool				enabled;
+
+	/* [mocha 2026-12-14] Whether this user asked for blanks. Set by
+	 * TEGRA_DC_EXT_SET_VBLANK, which is what the composer's vsync source
+	 * calls before it waits for one. */
+	bool				vblank_enabled;
 };
 
 #define TEGRA_DC_EXT_EVENT_MASK_ALL \
@@ -145,6 +151,9 @@ extern int tegra_dc_ext_cursor_clip(struct tegra_dc_ext_user *user,
 
 extern int tegra_dc_ext_control_init(void);
 
+extern int tegra_dc_ext_queue_vblank(struct tegra_dc_ext_control *, int output,
+				     ktime_t timestamp, u32 porch);
+extern int tegra_dc_ext_process_vblank(int output, ktime_t timestamp, u32 porch);
 extern int tegra_dc_ext_queue_hotplug(struct tegra_dc_ext_control *,
 				      int output);
 extern int tegra_dc_ext_queue_bandwidth_renegotiate(

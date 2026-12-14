@@ -1951,6 +1951,37 @@ void tegra_dc_vsync_disable(struct tegra_dc *dc)
 	mutex_unlock(&dc->lock);
 }
 
+/* [mocha 2026-12-14] Hand this blank to the extension's readers.
+ *
+ * Called from the interrupt rather than the work item below, because the
+ * timestamp the composer phases its whole frame schedule on is the latch
+ * time, not the time a workqueue got round to it. */
+#ifdef CONFIG_TEGRA_DC_EXTENSIONS
+extern int tegra_dc_ext_process_vblank(int output, ktime_t timestamp, u32 porch);
+#endif
+
+static void tegra_dc_process_vblank(struct tegra_dc *dc, ktime_t timestamp)
+{
+	if (!dc->out)
+		return;
+
+	/* pending user vblank, so wakeup */
+	if (dc->out->user_needs_vblank) {
+		dc->out->user_needs_vblank = false;
+		complete(&dc->out->user_vblank_comp);
+	}
+
+	if (test_bit(V_BLANK_USER, &dc->vblank_ref_count)) {
+#ifdef CONFIG_TEGRA_DC_EXTENSIONS
+		/* 0 says "the panel is running its mode's own porch", which is
+		 * always true here: this head has no variable-refresh path, so
+		 * there is no extended porch to report. The composer derives
+		 * its period from the mode when it sees 0. */
+		tegra_dc_ext_process_vblank(dc->ndev->id, timestamp, 0);
+#endif
+	}
+}
+
 static void tegra_dc_vblank(struct work_struct *work)
 {
 	struct tegra_dc *dc = container_of(work, struct tegra_dc, vblank_work);
@@ -2162,10 +2193,7 @@ static void tegra_dc_one_shot_irq(struct tegra_dc *dc, unsigned long status,
 {
 	/* pending user vblank, so wakeup */
 	if (status & (V_BLANK_INT | MSF_INT)) {
-		if (dc->out->user_needs_vblank) {
-			dc->out->user_needs_vblank = false;
-			complete(&dc->out->user_vblank_comp);
-		}
+		tegra_dc_process_vblank(dc, timestamp);
 #ifdef CONFIG_ADF_TEGRA
 		tegra_adf_process_vblank(dc->adf, timestamp);
 #endif
@@ -2203,6 +2231,9 @@ static void tegra_dc_continuous_irq(struct tegra_dc *dc, unsigned long status,
 	/* Schedule any additional bottom-half vblank actvities. */
 	if (status & V_BLANK_INT)
 		queue_work(system_freezable_wq, &dc->vblank_work);
+
+	if (status & (V_BLANK_INT | MSF_INT))
+		tegra_dc_process_vblank(dc, timestamp);
 
 #ifdef CONFIG_ADF_TEGRA
 	if (status & (V_BLANK_INT | MSF_INT))
