@@ -2077,6 +2077,15 @@ static int tegra_smmu_device_notifier(struct notifier_block *nb,
 			break;
 		/* FALLTHROUGH */
 	case BUS_NOTIFY_UNBOUND_DRIVER:
+		/* [mocha 2026-12-14] Keep the address space of a device that names
+		 * its own memory clients. The notifier attached it - now with a
+		 * valid dma mask (fa22fd84) - and unbinding the driver seconds
+		 * later removed it again; nothing re-attaches after that, so every
+		 * surface pinned for the head mapped only its first segment and the
+		 * panel stayed black. The mask and the surviving mapping are both
+		 * required; this is the second half. */
+		if (tegra_smmu_of_get_swgids(dev))
+			break;
 		dev_dbg(dev, "Detaching %s from map %p\n", dev_name(dev),
 			to_dma_iommu_mapping(dev));
 		arm_iommu_detach_device(dev);

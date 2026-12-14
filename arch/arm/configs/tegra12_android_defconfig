@@ -569,6 +569,20 @@ CONFIG_CLK_PALMAS=y
 CONFIG_CLK_AS3722=y
 CONFIG_TEGRA_IOMMU_SMMU=y
 CONFIG_PM_DEVFREQ=y
+# [mocha 2026-12-14] devfreq governors for the GPU.
+#
+# nvhost_podgov is the only governor this tree shipped, and on this board it
+# pins the GPU at its lowest step: 72 MHz measured while scrolling, with
+# underflow 0 and the composition path healthy - so the picture is right and
+# the surfaces are simply rendered at a fortieth of the clock the silicon has.
+# podgov scales from the actmon's idle count and that count never moves here.
+#
+# These three give a way out from userspace: performance pins a frequency,
+# userspace lets a value be written, simple_ondemand has its own load
+# calculation that does not depend on actmon.
+CONFIG_DEVFREQ_GOV_PERFORMANCE=y
+CONFIG_DEVFREQ_GOV_USERSPACE=y
+CONFIG_DEVFREQ_GOV_SIMPLE_ONDEMAND=y
 CONFIG_EXTCON=y
 CONFIG_EXTCON_PALMAS=y
 CONFIG_IIO=y
