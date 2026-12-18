@@ -822,7 +822,8 @@ static int tegra_dc_ext_flip(struct tegra_dc_ext_user *user,
 			     struct tegra_dc_ext_flip_windowattr *win,
 			     int win_num,
 			     __u32 *syncpt_id, __u32 *syncpt_val,
-			     int *syncpt_fd, __u16 *dirty_rect)
+			     int *syncpt_fd, __u16 *dirty_rect,
+			     bool fence_at_post_val)
 {
 	struct tegra_dc_ext *ext = user->ext;
 	struct tegra_dc_ext_flip_data *data;
@@ -900,9 +901,32 @@ static int tegra_dc_ext_flip(struct tegra_dc_ext_user *user,
 
 	if (syncpt_fd) {
 		if (post_sync_id != NVSYNCPT_INVALID) {
+			/*
+			 * Two consumers, two places for the fence's threshold.
+			 *
+			 * The stock HWC1 module wants post_sync_val + 1: moving
+			 * it to post_sync_val puts that device into a userspace
+			 * reboot loop (sys.init.updatable_crashing via
+			 * vendor.audio-hal) within a couple of minutes. The
+			 * threshold is left above the value the flip worker
+			 * raises the syncpoint to, and something downstream --
+			 * the next flip, or the disable path's flush -- carries
+			 * it the rest of the way.
+			 *
+			 * The HWC2 composer waits on the fence itself, with no
+			 * downstream step to rely on: the worker's increment is
+			 * the last one this frame gets, so the threshold sits
+			 * at post_sync_val exactly, and the fence answers the
+			 * moment the worker has handed the window to the
+			 * controller. Left above it, the composer's own wait
+			 * times out every frame and the framework runs at
+			 * one frame a second.
+			 */
 			ret = nvhost_syncpt_create_fence_single_ext(
 					ext->dc->ndev, post_sync_id,
-					post_sync_val + 1, "flip-fence",
+					fence_at_post_val ? post_sync_val
+							  : post_sync_val + 1,
+					"flip-fence",
 					syncpt_fd);
 			if (ret) {
 				dev_err(&ext->dc->ndev->dev,
@@ -1228,7 +1252,7 @@ static long tegra_dc_ioctl(struct file *filp, unsigned int cmd,
 		ret = tegra_dc_ext_flip(user, args.win,
 			TEGRA_DC_EXT_FLIP_N_WINDOWS,
 			&args.post_syncpt_id, &args.post_syncpt_val, NULL,
-			NULL);
+			NULL, false);
 
 		if (copy_to_user(user_arg, &args, sizeof(args)))
 			return -EFAULT;
@@ -1258,7 +1282,7 @@ static long tegra_dc_ioctl(struct file *filp, unsigned int cmd,
 
 		ret = tegra_dc_ext_flip(user, win, win_num,
 			&args.post_syncpt_id, &args.post_syncpt_val, NULL,
-			args.dirty_rect);
+			args.dirty_rect, false);
 
 		if (copy_to_user(compat_ptr(args.win), win,
 			sizeof(*win) * win_num) ||
@@ -1292,7 +1316,7 @@ static long tegra_dc_ioctl(struct file *filp, unsigned int cmd,
 
 		ret = tegra_dc_ext_flip(user, win, win_num,
 			&args.post_syncpt_id, &args.post_syncpt_val, NULL,
-			args.dirty_rect);
+			args.dirty_rect, false);
 
 		if (copy_to_user(args.win, win, sizeof(*win) * win_num) ||
 			copy_to_user(user_arg, &args, sizeof(args))) {
@@ -1324,7 +1348,54 @@ static long tegra_dc_ioctl(struct file *filp, unsigned int cmd,
 		}
 
 		ret = tegra_dc_ext_flip(user, win, win_num,
-			NULL, NULL, &args.post_syncpt_fd, args.dirty_rect);
+			NULL, NULL, &args.post_syncpt_fd, args.dirty_rect,
+			false);
+
+		if (copy_to_user((void *)(uintptr_t)args.win, win,
+				 sizeof(*win) * win_num) ||
+			copy_to_user(user_arg, &args, sizeof(args))) {
+			kfree(win);
+			return -EFAULT;
+		}
+
+		kfree(win);
+		return ret;
+	}
+	case TEGRA_DC_EXT_FLIP4:
+	{
+		int ret;
+		int win_num;
+		struct tegra_dc_ext_flip_4 args;
+		struct tegra_dc_ext_flip_windowattr *win;
+
+		if (copy_from_user(&args, user_arg, sizeof(args)))
+			return -EFAULT;
+
+		win_num = args.win_num;
+		win = kzalloc(sizeof(*win) * win_num, GFP_KERNEL);
+
+		if (copy_from_user(win, (void *)(uintptr_t)args.win,
+				   sizeof(*win) * win_num)) {
+			kfree(win);
+			return -EFAULT;
+		}
+
+		/*
+		 * The composer on this device sends flags = 0 and no user
+		 * data: what it wants from flip_4 over flip_3 is the present
+		 * fence, nothing more. Refuse anything else rather than
+		 * composite with a request we would silently drop -- none of
+		 * the head flags can be honoured here yet (this kernel has no
+		 * yuv_bypass path and no VRR handshake with window groups).
+		 */
+		if (args.flags != 0 || args.nr_elements != 0) {
+			kfree(win);
+			return -EINVAL;
+		}
+
+		ret = tegra_dc_ext_flip(user, win, win_num,
+			NULL, NULL, &args.post_syncpt_fd, args.dirty_rect,
+			true);
 
 		if (copy_to_user((void *)(uintptr_t)args.win, win,
 				 sizeof(*win) * win_num) ||
@@ -1378,6 +1449,43 @@ static long tegra_dc_ioctl(struct file *filp, unsigned int cmd,
 		win = kzalloc(sizeof(*win) * win_num, GFP_KERNEL);
 
 		if (copy_from_user(win, args.win, sizeof(*win) * win_num)) {
+			kfree(win);
+			return -EFAULT;
+		}
+
+		ret = tegra_dc_ext_negotiate_bw(user, win, win_num);
+
+		kfree(win);
+
+		return ret;
+	}
+	case TEGRA_DC_EXT_SET_PROPOSED_BW_3:
+	{
+		int ret;
+		int win_num;
+		struct tegra_dc_ext_flip_3 args;
+		struct tegra_dc_ext_flip_windowattr *win;
+
+		/*
+		 * flip_4's head is flip_3's structure byte for byte (the
+		 * fourth revision only appends its user-data tail), so the
+		 * HWC2 composer -- which fills a flip_4 and hands the same
+		 * pointer to this request -- is read correctly through the
+		 * smaller structure. Without this case the composer's
+		 * bandwidth question falls through to the default and is
+		 * answered EINVAL, which it reads as "the plan will not
+		 * fit" and logs on every frame.
+		 */
+		if (copy_from_user(&args, user_arg, sizeof(args)))
+			return -EFAULT;
+
+		win_num = args.win_num;
+		if (win_num > DC_N_WINDOWS)
+			return -EINVAL;
+		win = kzalloc(sizeof(*win) * win_num, GFP_KERNEL);
+
+		if (copy_from_user(win, (void *)(uintptr_t)args.win,
+				   sizeof(*win) * win_num)) {
 			kfree(win);
 			return -EFAULT;
 		}
