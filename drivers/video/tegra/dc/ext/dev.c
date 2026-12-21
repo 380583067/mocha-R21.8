@@ -139,23 +139,23 @@ int tegra_dc_ext_get_num_outputs(void)
 static int tegra_dc_ext_set_vblank(struct tegra_dc_ext *ext, bool enable)
 {
 	struct tegra_dc *dc;
+	int ret = 0;
 
 	if (ext->vblank_enabled == enable)
 		return 0;
 
 	dc = ext->dc;
 
-	/* Both of these are void in this tree: they set or clear the
-	 * V_BLANK_USER ref-count and mask the interrupt to match, and neither
-	 * can fail. The reference kernel's versions return an error to report a
-	 * controller that would not take the change; nothing here can. */
 	if (enable)
-		tegra_dc_vsync_enable(dc);
+		ret = tegra_dc_vsync_enable(dc);
 	else if (ext->vblank_enabled)
 		tegra_dc_vsync_disable(dc);
 
-	ext->vblank_enabled = enable;
-	return 0;
+	if (!ret) {
+		ext->vblank_enabled = enable;
+		return 0;
+	}
+	return 1;
 }
 
 static int tegra_dc_ext_get_window(struct tegra_dc_ext_user *user,
@@ -259,6 +259,11 @@ void tegra_dc_ext_disable(struct tegra_dc_ext *ext)
 {
 	int i;
 	set_enable(ext, false);
+
+	/*
+	 * Disable vblank requests
+	 */
+	tegra_dc_ext_set_vblank(ext, false);
 
 	/*
 	 * Flush the flip queue -- note that this must be called with dc->lock

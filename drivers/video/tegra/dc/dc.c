@@ -488,16 +488,20 @@ void tegra_dc_put(struct tegra_dc *dc)
 
 void tegra_dc_hold_dc_out(struct tegra_dc *dc)
 {
-	tegra_dc_get(dc);
-	if (dc->out_ops && dc->out_ops->hold)
-		dc->out_ops->hold(dc);
+	if (1 == atomic_inc_return(&dc->holding)) {
+		tegra_dc_get(dc);
+		if (dc->out_ops && dc->out_ops->hold)
+			dc->out_ops->hold(dc);
+	}
 }
 
 void tegra_dc_release_dc_out(struct tegra_dc *dc)
 {
-	if (dc->out_ops && dc->out_ops->release)
-		dc->out_ops->release(dc);
-	tegra_dc_put(dc);
+	if (0 == atomic_dec_return(&dc->holding)) {
+		if (dc->out_ops && dc->out_ops->release)
+			dc->out_ops->release(dc);
+		tegra_dc_put(dc);
+	}
 }
 
 #define DUMP_REG(a) do {			\
@@ -1934,20 +1938,52 @@ static void tegra_dc_prism_update_backlight(struct tegra_dc *dc)
 	}
 }
 
-void tegra_dc_vsync_enable(struct tegra_dc *dc)
+/* assumes dc->lock is already taken. */
+static void _tegra_dc_vsync_enable(struct tegra_dc *dc)
+{
+	int vsync_irq;
+
+	if (dc->out->flags & TEGRA_DC_OUT_ONE_SHOT_MODE)
+		vsync_irq = MSF_INT;
+	else
+		vsync_irq = V_BLANK_INT;
+	tegra_dc_hold_dc_out(dc);
+	set_bit(V_BLANK_USER, &dc->vblank_ref_count);
+	tegra_dc_unmask_interrupt(dc, vsync_irq);
+}
+
+int tegra_dc_vsync_enable(struct tegra_dc *dc)
 {
 	mutex_lock(&dc->lock);
-	set_bit(V_BLANK_USER, &dc->vblank_ref_count);
-	tegra_dc_unmask_interrupt(dc, V_BLANK_INT);
+	if (dc->enabled) {
+		_tegra_dc_vsync_enable(dc);
+		mutex_unlock(&dc->lock);
+		return 0;
+	}
 	mutex_unlock(&dc->lock);
+	return 1;
+}
+
+/* assumes dc->lock is already taken. */
+static void _tegra_dc_vsync_disable(struct tegra_dc *dc)
+{
+	int vsync_irq;
+
+	if (dc->out->type == TEGRA_DC_OUT_DSI)
+		vsync_irq = MSF_INT;
+	else
+		vsync_irq = V_BLANK_INT;
+	clear_bit(V_BLANK_USER, &dc->vblank_ref_count);
+	if (!dc->vblank_ref_count)
+		tegra_dc_mask_interrupt(dc, vsync_irq);
+	tegra_dc_release_dc_out(dc);
 }
 
 void tegra_dc_vsync_disable(struct tegra_dc *dc)
 {
 	mutex_lock(&dc->lock);
-	clear_bit(V_BLANK_USER, &dc->vblank_ref_count);
-	if (!dc->vblank_ref_count)
-		tegra_dc_mask_interrupt(dc, V_BLANK_INT);
+	if (dc->enabled)
+		_tegra_dc_vsync_disable(dc);
 	mutex_unlock(&dc->lock);
 }
 
@@ -2863,6 +2899,12 @@ static void _tegra_dc_controller_disable(struct tegra_dc *dc)
 	unsigned i;
 
 	tegra_dc_get(dc);
+
+	if (atomic_read(&dc->holding)) {
+		/* Force release all refs but the last one */
+		atomic_set(&dc->holding, 1);
+		tegra_dc_release_dc_out(dc);
+	}
 
 	if (dc->out && dc->out->prepoweroff)
 		dc->out->prepoweroff();
