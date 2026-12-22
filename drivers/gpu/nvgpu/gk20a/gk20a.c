@@ -1718,7 +1718,51 @@ int gk20a_init_gpu_characteristics(struct gk20a *g)
 	gpu->big_page_size = g->mm.big_page_size;
 	gpu->compression_page_size = g->mm.compression_page_size;
 	gpu->pde_coverage_bit_count = g->mm.pde_stride_shift;
+	gpu->available_big_page_sizes = gpu->big_page_size;
+
+	/* Extend the characteristics to the R24.1 192-byte layout so the
+	   361.00 GL stack gets a complete struct from GET_CHARACTERISTICS.
+	   Only advertise features this older kernel actually implements. */
+	gpu->flags = NVHOST_GPU_FLAGS_HAS_SYNCPOINTS;
+	gpu->twod_class = FERMI_TWOD_A;
+	gpu->threed_class = KEPLER_C;
+	gpu->compute_class = KEPLER_COMPUTE_A;
+	gpu->gpfifo_class = KEPLER_CHANNEL_GPFIFO_C;
+	gpu->inline_to_memory_class = KEPLER_INLINE_TO_MEMORY_A;
+	gpu->dma_copy_class = KEPLER_DMA_COPY_A;
+
+	gpu->gpc_mask = 1;
+	gpu->sm_arch_sm_version = 0x320; /* SM 3.2 */
+	gpu->sm_arch_spa_version = 0x320;
+	gpu->sm_arch_warp_count = 32;
+
+	gpu->gpu_ioctl_nr_last = NVHOST_GPU_IOCTL_LAST;
+	gpu->tsg_ioctl_nr_last = -1;
+	gpu->dbg_gpu_ioctl_nr_last = -1;
+	gpu->ioctl_channel_nr_last = -1;
+	gpu->as_ioctl_nr_last = -1;
+
+	gpu->gpu_va_bit_count = 40;
 	gpu->reserved = 0;
+
+	gpu->max_fbps_count = 1;
+	gpu->fbp_en_mask = 1;
+	gpu->max_ltc_per_fbp = 1;
+	gpu->max_lts_per_ltc = 1;
+	gpu->max_tex_per_tpc = 0;
+	gpu->max_gpc_count = g->gr.max_gpc_count;
+	gpu->rop_l2_en_mask[0] = 0;
+	gpu->rop_l2_en_mask[1] = 0;
+
+	memcpy(gpu->chipname, "gk20a", 6);
+
+	gpu->gr_compbit_store_base_hw = 0;
+	gpu->gr_gobs_per_comptagline_per_slice = 0;
+	gpu->num_ltc = g->ltc_count;
+	gpu->lts_per_ltc = 1;
+	gpu->cbc_cache_line_size = 0;
+	gpu->cbc_comptags_per_line = 0;
+	gpu->map_buffer_batch_limit = 256;
 
 	return 0;
 }

@@ -96,11 +96,22 @@ struct nvhost_gpu_zbc_query_table_args {
 #define NVHOST_GPU_BUS_TYPE_NONE         0
 #define NVHOST_GPU_BUS_TYPE_AXI         32
 
+/* Flags shared with the R24.1 nvgpu user-space GL stack. */
+#define NVHOST_GPU_FLAGS_HAS_SYNCPOINTS			(1 << 0)
+#define NVHOST_GPU_FLAGS_SUPPORT_PARTIAL_MAPPINGS	(1 << 1)
+#define NVHOST_GPU_FLAGS_SUPPORT_SPARSE_ALLOCS		(1 << 2)
+#define NVHOST_GPU_FLAGS_SUPPORT_SYNC_FENCE_FDS		(1 << 3)
+#define NVHOST_GPU_FLAGS_SUPPORT_CYCLE_STATS		(1 << 4)
+#define NVHOST_GPU_FLAGS_SUPPORT_CYCLE_STATS_SNAPSHOT	(1 << 6)
+#define NVHOST_GPU_FLAGS_SUPPORT_USERSPACE_MANAGED_AS	(1 << 7)
+
+/* Keep the binary layout identical to nvgpu_gpu_characteristics in the
+   R24.1 kernel so the 361.00 GL stack can read the full 192 bytes. The
+   first 56 bytes match the legacy nvhost_gpu_characteristics layout. */
 struct nvhost_gpu_characteristics {
 	__u32 arch;
 	__u32 impl;
 	__u32 rev;
-
 	__u32 num_gpc;
 
 	__u64 L2_cache_size;               /* bytes */
@@ -113,7 +124,50 @@ struct nvhost_gpu_characteristics {
 	__u32 compression_page_size;
 
 	__u32 pde_coverage_bit_count;
-	__u32 reserved;
+	__u32 available_big_page_sizes;
+
+	__u64 flags;
+
+	__u32 twod_class;
+	__u32 threed_class;
+	__u32 compute_class;
+	__u32 gpfifo_class;
+	__u32 inline_to_memory_class;
+	__u32 dma_copy_class;
+
+	__u32 gpc_mask;
+
+	__u32 sm_arch_sm_version;
+	__u32 sm_arch_spa_version;
+	__u32 sm_arch_warp_count;
+
+	__s16 gpu_ioctl_nr_last;
+	__s16 tsg_ioctl_nr_last;
+	__s16 dbg_gpu_ioctl_nr_last;
+	__s16 ioctl_channel_nr_last;
+	__s16 as_ioctl_nr_last;
+
+	__u8 gpu_va_bit_count;
+	__u8 reserved;
+
+	__u32 max_fbps_count;
+	__u32 fbp_en_mask;
+	__u32 max_ltc_per_fbp;
+	__u32 max_lts_per_ltc;
+	__u32 max_tex_per_tpc;
+	__u32 max_gpc_count;
+	__u32 rop_l2_en_mask[2];
+
+	__u8 chipname[8];
+
+	__u64 gr_compbit_store_base_hw;
+	__u32 gr_gobs_per_comptagline_per_slice;
+	__u32 num_ltc;
+	__u32 lts_per_ltc;
+	__u32 cbc_cache_line_size;
+	__u32 cbc_comptags_per_line;
+
+	__u32 map_buffer_batch_limit;
 
 	/* Notes:
 	   - This struct can be safely appended with new fields. However, always
